@@ -1,14 +1,14 @@
 # OEIS Sequence Data (http://oeis.org/stripped.gz)
-# Last Modified: September 10 04:58 UTC 2026
+# Last Modified: December  2 05:26 UTC 2026
 A numbers:
-399108
+402257
 Numbers:
-17740559
+17910363
 Negative numbers:
-360545
+362910
 Zeros:
-1114865
+1126848
 Ones:
-+-1:     1598391
- -1:       77436
- +1:     1520955
++-1:     1615115
+ -1:       78232
+ +1:     1536883
