@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OEIS Table Search</title>
+<style>
+  :root { --fg:#1d2330; --muted:#5b6476; --line:#d8dde6; --bg:#fff; --soft:#f4f6f9; --acc:#1f5fbf; --hit:#ffe38a; --ok:#1d7a3a; --warn:#a15c00; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--fg); background:var(--bg); }
+  main { max-width:1100px; margin:0 auto; padding:24px 18px 60px; }
+  h1 { font-size:1.6em; margin:0 0 4px; }
+  h2 { font-size:1.15em; margin:28px 0 8px; border-bottom:1px solid var(--line); padding-bottom:4px; }
+  p.lead { color:var(--muted); margin:0 0 18px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  input[type=text] { flex:1 1 420px; font:15px ui-monospace,Consolas,monospace; padding:8px 10px; border:1px solid var(--line); border-radius:6px; }
+  input[type=number] { width:5.5em; padding:4px 6px; border:1px solid var(--line); border-radius:6px; }
+  button { font:inherit; padding:8px 16px; border:1px solid var(--acc); background:var(--acc); color:#fff; border-radius:6px; cursor:pointer; }
+  button.sec { background:#fff; color:var(--acc); }
+  button:disabled { opacity:.45; cursor:default; }
+  label { white-space:nowrap; }
+  .opts { margin-top:10px; display:flex; flex-wrap:wrap; gap:6px 20px; }
+  .examples a { margin-right:14px; font-family:ui-monospace,Consolas,monospace; font-size:.92em; }
+  a { color:var(--acc); }
+  .drop { border:2px dashed var(--line); border-radius:8px; padding:16px; text-align:center; color:var(--muted); background:var(--soft); cursor:pointer; }
+  .drop.over { border-color:var(--acc); color:var(--acc); }
+  #status { margin:8px 0; color:var(--muted); }
+  #status.ok { color:var(--ok); } #status.warn { color:var(--warn); }
+  #status.none, .nohits { color:#8a2a00; background:#fff1e6; border:1px solid #f0b48a; border-left:5px solid #d9661f; border-radius:6px; padding:10px 14px; font-weight:600; font-size:1.05em; }
+  table { border-collapse:collapse; width:100%; font-size:.93em; }
+  th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { background:var(--soft); font-weight:600; }
+  td.seg { font-family:ui-monospace,Consolas,monospace; font-size:.9em; word-break:break-all; }
+  mark { background:var(--hit); padding:0 1px; }
+  .tag { display:inline-block; font-size:.8em; padding:0 6px; border-radius:10px; background:var(--soft); border:1px solid var(--line); color:var(--muted); white-space:nowrap; }
+  .tag.new { background:#e5f4ea; border-color:#9fd1ae; color:var(--ok); }
+    .small { font-size:.88em; color:var(--muted); }
+  pre.scheme { background:var(--soft); padding:8px 12px; border-radius:6px; font-size:.88em; display:inline-block; margin:4px 16px 4px 0; vertical-align:top; }
+  ul { padding-left:20px; }
+  footer { margin-top:40px; font-size:.85em; color:var(--muted); border-top:1px solid var(--line); padding-top:10px; }
+</style>
+</head>
+<body>
+<main>
+<h1>OEIS Table Search</h1>
+<p class="lead">Searches columns, diagonals and other lines of OEIS sequences with keyword <code>tabl</code>
+(triangles read by rows, square arrays read by antidiagonals) — lines that the usual search for consecutive terms cannot find.</p>
+
+<div class="row">
+  <input type="text" id="query" placeholder="e.g. 40, 49, 54, 63, 67, 72" autocomplete="off" spellcheck="false">
+  <button id="go" disabled>Search</button>
+</div>
+<div class="opts">
+  <label><input type="checkbox" id="mF" checked> falling order 1,2,4,7,11,… (triangle columns)</label>
+  <label><input type="checkbox" id="mR" checked> rising order 1,3,6,10,15,… (triangle diagonals)</label>
+  <label><input type="checkbox" id="mD" checked> main diagonal 1,5,13,25,41,…</label>
+  <label><input type="checkbox" id="mP"> diagonals parallel to the main diagonal</label>
+</div>
+<div class="opts">
+  <label><input type="checkbox" id="optRev"> also search reversed</label>
+  <label><input type="checkbox" id="optAbs"> ignore signs</label>
+  <label><input type="checkbox" id="optHideNormal"> hide hits whose terms are also consecutive in the DATA</label>
+  <label>max. hits shown <input type="number" id="optMax" value="500" min="10" step="10"></label>
+</div>
+<p class="examples small">Examples:
+  <a href="#" data-q="40, 49, 54, 63, 67, 72">40, 49, 54, 63, 67, 72</a>
+  <a href="#" data-q="4, 17, 77, 371">4, 17, 77, 371</a>
+  <a href="#" data-q="1, 5, 15, 35, 70, 126">1, 5, 15, 35, 70, 126</a>
+</p>
+
+<div id="status">No data loaded yet.</div>
+<div id="results"></div>
+
+<h2>OEIS data</h2>
+<div id="dataInfo" class="small">No data loaded yet.</div>
+<p class="small">Required: <a href="https://oeis.org/stripped.gz">stripped.gz</a>. Recommended:
+<a href="https://oeis.org/names.gz">names.gz</a> (sequence names in the result table).
+Files may be plain, gzipped, zipped, or split into several parts (e.g. <code>stripped_0.zip … stripped_4.zip</code>); select or drop
+all of them together. The type of each file is recognized from its content.
+Each time a new <code>stripped</code> file is loaded, the current list of all A-numbers with keyword <code>tabl</code> is fetched once from the OEIS
+(<a href="https://oeis.org/search?q=keyword:tabl&amp;fmt=list" target="_blank" rel="noopener">oeis.org/search?q=keyword:tabl&amp;fmt=list</a>).
+If your browser cannot fetch it, open that link, save the page as a text file and drop it here together with the other files
+(or afterwards); any text file with A-numbers (with or without the leading “A”) is accepted as the list.
+The prepared data is kept in this browser.</p>
+<div class="drop" id="drop">Drop the <b>stripped</b> and <b>names</b> files here, or click to select
+  <input type="file" id="file" multiple style="display:none"></div>
+<div class="row" style="margin-top:10px">
+  <button class="sec" id="dlSubset" disabled>Download stripped_tabl (tabl sequences)</button>
+  <button class="sec" id="dlReordered" disabled>Download stripped_tabl_lines (one line per column/diagonal)</button>
+  <button class="sec" id="clearDb">Delete stored data</button>
+</div>
+
+<h2>How the search works</h2>
+<ul>
+  <li>The keyword <code>tabl</code> is not contained in <code>stripped</code> or <code>names</code>, so the A-numbers of all
+    <code>tabl</code> sequences are taken from an OEIS search for <code>keyword:tabl</code>. Sequences with keyword <code>tabf</code> are
+    deliberately not searched (their row lengths are not defined in a uniform way).</li>
+  <li>The DATA of a <code>tabl</code> sequence are read as rows d = 0, 1, 2, … of length d+1. Row d occupies the DATA positions
+    d(d+1)/2 + 1 … d(d+1)/2 + d + 1 (the same holds for antidiagonals of a square array). An incomplete last row is used where it
+    makes sense (falling order, main and parallel diagonals); the rising order uses complete rows only. Extracted lines
+    (searched as separate sequences, a hit never runs from one line into the next):
+    <ul>
+      <li><b>falling order</b>: the k-th term of each row. For 5 rows: 1,2,4,7,11 | 3,5,8,12 | 6,9,13 | 10,14 | 15.
+        The columns of a triangle; the rows or columns (depending on the reading direction) of an array.</li>
+      <li><b>rising order</b>: the m-th term from the end of each row. For 5 rows: 1,3,6,10,15 | 2,5,9,14 | 4,8,13 | 7,12 | 11.
+        The diagonals T(n,n−m+1) of a triangle; the other family of lines of an array.</li>
+      <li><b>main diagonal</b> of an array read by antidiagonals: positions 1, 5, 13, 25, 41, … (also the central terms T(2n,n) of a triangle).</li>
+      <li><b>parallel diagonals</b> A(n,n+s) and A(n+s,n), s ≥ 1: e.g. positions 2, 8, 18, … and 3, 9, 19, …</li>
+    </ul></li>
+  <li>Terms are compared exactly as strings (arbitrary size). With “ignore signs” all minus signs are dropped.</li>
+  <li>The tag <span class="tag new">not consecutive</span> means that the search terms do not occur as consecutive terms anywhere
+    in the DATA of <i>this</i> sequence. Such a hit cannot be found by the usual OEIS search. Note that the usual OEIS search may still find
+    the same terms in other (non-<code>tabl</code>) sequences — use the comparison link above the results.</li>
+  <li>Since the DATA are limited in length, typically only 8 – 14 rows are present, so short search vectors
+    (3 – 7 terms) are the realistic use case.</li>
+</ul>
+<pre class="scheme">5 rows, positions
+ 1
+ 2  3
+ 4  5  6
+ 7  8  9 10
+11 12 13 14 15</pre>
+<pre class="scheme">falling order
+ 1  2  4  7 11
+ 3  5  8 12
+ 6  9 13
+10 14
+15</pre>
+<pre class="scheme">rising order
+ 1  3  6 10 15
+ 2  5  9 14
+ 4  8 13
+ 7 12
+11</pre>
+
+<footer>Table search for the OEIS by Hugo Pfoertner, companion to the
+<a href="https://www.randomwalk.de/sequences/oeis-constant-search">OEIS Constant Search</a>.
+Sequence data: The OEIS Foundation, <a href="https://oeis.org">oeis.org</a>, CC BY-SA 4.0.</footer>
+</main>
+
+<script>
+"use strict";
+
+
+// Number of complete rows r and length p of the incomplete last row for n terms.
+function rowsOf(n) {
+  const r = Math.floor((Math.sqrt(8 * n + 1) - 1) / 2);
+  let rr = r; while (rr * (rr + 1) / 2 > n) rr--; while ((rr + 1) * (rr + 2) / 2 <= n) rr++;
+  return { r: rr, p: n - rr * (rr + 1) / 2 };
+}
+
+// Normalize one term given as a string: drop '+', leading zeros, "-0" -> "0".
+function normTerm(s) {
+  s = s.trim();
+  let neg = false;
+  if (s[0] === '+') s = s.slice(1);
+  else if (s[0] === '-') { neg = true; s = s.slice(1); }
+  s = s.replace(/^0+(?=\d)/, '');
+  if (!/^\d+$/.test(s)) return null;
+  return (neg && s !== '0') ? '-' + s : s;
+}
+
+function parseQuery(q) {
+  const parts = q.split(/[\s,;]+/).filter(x => x.length);
+  const out = [];
+  for (const p of parts) {
+    const t = normTerm(p);
+    if (t === null) return { error: 'Not an integer: "' + p + '"' };
+    out.push(t);
+  }
+  return { terms: out };
+}
+
+// Parse 'stripped' text into Map id -> terms (only ids accepted by keep(id)).
+function parseStripped(text, keep) {
+  const res = new Map();
+  let start = 0; const n = text.length;
+  while (start < n) {
+    let end = text.indexOf('\n', start); if (end < 0) end = n;
+    if (text.charCodeAt(start) === 65) {
+      const sp = text.indexOf(' ', start);
+      if (sp > 0 && sp < end) {
+        const id = text.slice(start, sp);
+        if (keep(id)) res.set(id, text.slice(sp + 1, end).replace(/\r$/, '').trim().split(',').filter(x => x.length));
+      }
+    }
+    start = end + 1;
+  }
+  return res;
+}
+
+function parseNames(text) {
+  const m = new Map();
+  let start = 0; const n = text.length;
+  while (start < n) {
+    let end = text.indexOf('\n', start); if (end < 0) end = n;
+    if (text.charCodeAt(start) === 65) {
+      const sp = text.indexOf(' ', start);
+      if (sp > 0 && sp < end) m.set(text.slice(start, sp), text.slice(sp + 1, end).replace(/\r$/, ''));
+    }
+    start = end + 1;
+  }
+  return m;
+}
+
+// A-number list: tokens like 000012 or A000012
+function parseList(text) {
+  const s = new Set();
+  for (const tok of text.split(/[\s,;]+/)) {
+    const m = /^A?(\d{6,7})$/.exec(tok);
+    if (m) s.add('A' + m[1]);
+  }
+  return s;
+}
+
+// What kind of file is this text? 'stripped' | 'names' | 'list' | null
+function detectKind(text) {
+  const lines = text.slice(0, 20000).split('\n').filter(l => l.length && l[0] !== '#');
+  if (!lines.length) return null;
+  const L = lines[0];
+  if (/^A\d{6,7} ,/.test(L)) return 'stripped';
+  if (/^A\d{6,7} \S/.test(L)) return 'names';
+  if (lines.slice(0, 20).every(l => /^[\sA\d,;]+$/.test(l)) && /\d{6}/.test(L)) return 'list';
+  return null;
+}
+
+// Index (0-based) into DATA of row d, element j (0 <= j <= d).
+const pos0 = (d, j) => d * (d + 1) / 2 + j;
+
+// Lines of one sequence with n terms for a mode. Each line: {param, idx: [0-based DATA indices]}; only lines with >= 2 terms.
+// Modes: F falling (column k), R rising (m-th from end, complete rows only), D main diagonal, P parallel diagonals.
+function linesFor(mode, n) {
+  const { r, p } = rowsOf(n), L = [];
+  const add = (param, idx) => { if (idx.length >= 2) L.push({ param, idx }); };
+  if (mode === 'F') {
+    for (let j = 0; j < r; j++) { const idx = []; for (let d = j; pos0(d, j) < n && (d < r || j < p); d++) idx.push(pos0(d, j)); add(j + 1, idx); }
+  } else if (mode === 'R') {
+    for (let m = 0; m < r; m++) { const idx = []; for (let d = m; d < r; d++) idx.push(pos0(d, d - m)); add(m + 1, idx); }
+  } else if (mode === 'D') {
+    const idx = []; for (let i = 0; pos0(2 * i, i) < n && (2 * i < r || i < p); i++) idx.push(pos0(2 * i, i)); add(0, idx);
+  } else if (mode === 'P') {
+    for (let s = 1; s <= r; s++) {
+      const a = [], b = [];
+      for (let i = 0; ; i++) { const d = 2 * i + s; if (d < r || (d === r && i < p)) a.push(pos0(d, i)); else break; }
+      for (let i = 0; ; i++) { const d = 2 * i + s; if (d < r || (d === r && i + s < p)) b.push(pos0(d, i + s)); else break; }
+      add(s, a); add(-s, b);
+    }
+  }
+  return L;
+}
+
+// Build a searchable haystack for one mode: one line per extracted line, ",a,b,c,\n".
+function buildMode(seqs, mode) {
+  const chunks = [], starts = [], seqOf = [], paramOf = [], idxOf = [];
+  let off = 0; const cache = new Map();
+  for (let s = 0; s < seqs.length; s++) {
+    const t = seqs[s].terms, n = t.length;
+    let L = cache.get(n); if (!L) { L = linesFor(mode, n); cache.set(n, L); }
+    for (const ln of L) {
+      const str = ',' + ln.idx.map(i => t[i]).join(',') + ',\n';
+      starts.push(off); seqOf.push(s); paramOf.push(ln.param); idxOf.push(ln.idx);
+      chunks.push(str); off += str.length;
+    }
+  }
+  return { mode, hay: chunks.join(''), hayAbs: null, startsAbs: null, starts: Int32Array.from(starts), seqOf: Int32Array.from(seqOf), paramOf, idxOf };
+}
+
+function findLine(starts, p) { // largest i with starts[i] <= p
+  let lo = 0, hi = starts.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= p) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+
+function searchMode(M, terms, absMode, reversed) {
+  if (!M.starts.length) return [];
+  let q = reversed ? terms.slice().reverse() : terms;
+  if (absMode) q = q.map(x => x.replace('-', ''));
+  const needle = ',' + q.join(',') + ',';
+  let hay = M.hay, starts = M.starts;
+  if (absMode) {
+    if (M.hayAbs === null) {
+      M.hayAbs = M.hay.replace(/-/g, '');
+      const sa = new Int32Array(M.starts.length); let k = 0;
+      for (let i = 0; i < M.hayAbs.length; i++) if (M.hayAbs.charCodeAt(i) === 10) { k++; if (k < sa.length) sa[k] = i + 1; }
+      M.startsAbs = sa;
+    }
+    hay = M.hayAbs; starts = M.startsAbs;
+  }
+  const hits = [];
+  let p = hay.indexOf(needle);
+  while (p >= 0) {
+    const li = findLine(starts, p);
+    let k = 0; for (let i = starts[li]; i < p; i++) if (hay.charCodeAt(i) === 44) k++;
+    hits.push({ mode: M.mode, line: li, seq: M.seqOf[li], param: M.paramOf[li], idx: M.idxOf[li], at: k, len: q.length, reversed });
+    p = hay.indexOf(needle, p + 1);
+  }
+  return hits;
+}
+
+// Do the terms occur consecutively (either direction) in the sequence's own DATA?
+function inOriginal(seq, terms, absMode) {
+  let t = seq.terms, q = terms;
+  if (absMode) { t = t.map(x => x.replace('-', '')); q = q.map(x => x.replace('-', '')); }
+  const s = ',' + t.join(',') + ',';
+  return s.includes(',' + q.join(',') + ',') || s.includes(',' + q.slice().reverse().join(',') + ',');
+}
+
+function describeLine(mode, param) {
+  if (mode === 'F') return 'falling, column k=' + param;
+  if (mode === 'R') return 'rising, diagonal m=' + param;
+  if (mode === 'D') return 'main diagonal';
+  return 'parallel diagonal ' + (param > 0 ? '+' : '') + param;
+}
+
+// One line per extracted line, for offline use: "A354702 F7 ,40,49,54,63,67,72,"
+function reorderedText(seqs, modes) {
+  const out = [];
+  for (const mode of modes) {
+    const cache = new Map();
+    for (const sq of seqs) {
+      const n = sq.terms.length;
+      let L = cache.get(n); if (!L) { L = linesFor(mode, n); cache.set(n, L); }
+      for (const ln of L) {
+        const tag = mode === 'D' ? 'D' : mode === 'P' ? (ln.param > 0 ? 'P+' + ln.param : 'P' + ln.param) : mode + ln.param;
+        out.push(sq.id + ' ' + tag + ' ,' + ln.idx.map(i => sq.terms[i]).join(',') + ',');
+      }
+    }
+  }
+  return out.join('\n') + '\n';
+}
+
+// Select sequences: all from the tabl list that are present in stripped.
+function selectSequences(list, strippedText) {
+  let maxA = 0; for (const a of list) { const v = +a.slice(1); if (v > maxA) maxA = v; }
+  const data = parseStripped(strippedText, id => list.has(id));
+  const seqs = []; let missing = 0;
+  for (const a of list) { const t = data.get(a); if (t) seqs.push({ id: a, terms: t }); else missing++; }
+  seqs.sort((x, y) => (x.id < y.id ? -1 : 1));
+  return { seqs, maxA, missing };
+}
+// ===================== CORE-END =====================
+
+// ===================== UI =====================
+if (typeof document !== 'undefined') (function () {
+  const $ = id => document.getElementById(id);
+  const DB = 'oeis-table-search', STORE = 'data', KEY = 'current3';
+  // Current list of all tabl sequences, directly from the OEIS (one A-number per line).
+  const LIST_URL = 'https://oeis.org/search?q=keyword:tabl&fmt=list';
+  async function fetchList() {
+    try {
+      const r = await fetch(LIST_URL, { cache: 'no-cache' });
+      if (!r.ok) return null;
+      const text = await r.text();
+      if (parseList(text).size < 1000) return null; // empty or error page
+      return { name: LIST_URL, text, fetched: true };
+    } catch (e) { return null; }
+  }
+  let SEQS = null, NAMES = new Map(), MODES = {}, INFO = null;
+  const FILES = { list: null, stripped: [], names: [] };
+
+  function setStatus(msg, cls) { const s = $('status'); s.textContent = msg; s.className = cls || ''; }
+  function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+  // ---------- IndexedDB ----------
+  function idb() {
+    return new Promise((res, rej) => {
+      const rq = indexedDB.open(DB, 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore(STORE);
+      rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
+    });
+  }
+  async function dbOp(mode, fn) {
+    const db = await idb();
+    return new Promise((res, rej) => { const tx = db.transaction(STORE, mode); const rq = fn(tx.objectStore(STORE)); tx.oncomplete = () => res(rq && rq.result); tx.onerror = () => rej(tx.error); });
+  }
+  const dbPut = v => dbOp('readwrite', s => s.put(v, KEY));
+  const dbGet = () => dbOp('readonly', s => s.get(KEY));
+  const dbClear = () => dbOp('readwrite', s => { s.delete(KEY); s.delete('current2'); s.delete('current'); });
+
+  // ---------- file reading: plain, gzip, zip (stored/deflate) ----------
+  async function inflate(bytes, format) {
+    const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format));
+    return await new Response(ds).text();
+  }
+  async function readZip(buf) {
+    const dv = new DataView(buf), u8 = new Uint8Array(buf), out = [];
+    let e = -1;
+    for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 70000); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+    if (e < 0) throw new Error('not a valid zip file');
+    const cnt = dv.getUint16(e + 10, true); let off = dv.getUint32(e + 16, true);
+    const dec = new TextDecoder();
+    for (let k = 0; k < cnt; k++) {
+      if (dv.getUint32(off, true) !== 0x02014b50) throw new Error('zip directory damaged');
+      const method = dv.getUint16(off + 10, true), csize = dv.getUint32(off + 20, true);
+      const nlen = dv.getUint16(off + 28, true), xlen = dv.getUint16(off + 30, true), clen = dv.getUint16(off + 32, true);
+      const lho = dv.getUint32(off + 42, true);
+      const name = dec.decode(u8.subarray(off + 46, off + 46 + nlen));
+      off += 46 + nlen + xlen + clen;
+      if (name.endsWith('/')) continue;
+      const ds = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
+      const data = u8.subarray(ds, ds + csize);
+      let text;
+      if (method === 0) text = dec.decode(data);
+      else if (method === 8) text = await inflate(data, 'deflate-raw');
+      else throw new Error('unsupported zip compression method ' + method);
+      out.push({ name, text });
+    }
+    return out;
+  }
+  async function readAny(f) {
+    const buf = await f.arrayBuffer(), u8 = new Uint8Array(buf);
+    if (u8[0] === 0x1f && u8[1] === 0x8b) return [{ name: f.name.replace(/\.gz$/i, ''), text: await inflate(u8, 'gzip') }];
+    if (u8[0] === 0x50 && u8[1] === 0x4b) return await readZip(buf);
+    return [{ name: f.name, text: new TextDecoder().decode(u8) }];
+  }
+
+  function activate(seqs, names, info) {
+    SEQS = seqs; NAMES = names; INFO = info;
+    MODES = {}; for (const m of ['F', 'R', 'D', 'P']) MODES[m] = buildMode(SEQS, m);
+    setStatus('Ready: ' + SEQS.length.toLocaleString('en') + ' sequences searched.', 'ok');
+    $('dataInfo').innerHTML = '<b>' + SEQS.length.toLocaleString('en') + '</b> tabl sequences (largest A' + String(info.maxA).padStart(6, '0') +
+      (info.missing ? '; ' + info.missing + ' A-numbers of the list are not in stripped — load a newer stripped file' : '') + ').' +
+      ' tabl list: ' + (info.listSize ? info.listSize.toLocaleString('en') + ' A-numbers, ' : '') +
+      (info.listFetched ? 'fetched from oeis.org' : 'from file ' + esc(info.listSrc)) + '.' +
+      (names.size ? '' : ' Names not loaded.') + ' Prepared ' + esc(info.date) + '.';
+    for (const b of ['go', 'dlSubset', 'dlReordered']) $(b).disabled = false;
+  }
+
+  async function handleFiles(files) {
+    try {
+      let newStripped = false, newList = false;
+      for (const f of files) {
+        setStatus('Reading ' + f.name + ' …');
+        for (const part of await readAny(f)) {
+          const kind = detectKind(part.text);
+          if (kind === 'list') { FILES.list = part; newList = true; }
+          else if (kind === 'stripped' || kind === 'names') {
+            const arr = FILES[kind]; const i = arr.findIndex(x => x.name === part.name);
+            if (i >= 0) arr[i] = part; else arr.push(part);
+            if (kind === 'stripped') newStripped = true;
+          } else setStatus('Could not recognize the content of ' + part.name + '.', 'warn');
+        }
+      }
+      // A new stripped file without a list in the same drop: fetch the current tabl list once from the OEIS.
+      if (newStripped && !newList) {
+        setStatus('Fetching the list of tabl sequences from oeis.org …');
+        FILES.list = await fetchList();
+        if (!FILES.list) {
+          $('status').innerHTML = 'The list of tabl sequences could not be fetched from the OEIS by this browser. Please open ' +
+            '<a href="' + LIST_URL + '" target="_blank" rel="noopener">' + LIST_URL + '</a>, save the page as a text file ' +
+            '(Ctrl+S) and drop it here; the stripped' + (FILES.names.length ? ' and names' : '') + ' files already loaded are kept.';
+          $('status').className = 'warn';
+          return;
+        }
+      }
+      const have = 'stripped parts: ' + FILES.stripped.length + ', names parts: ' + FILES.names.length + ', tabl list: ' + (FILES.list ? 'yes' : 'missing');
+      if (!FILES.list || !FILES.stripped.length) { setStatus('Loaded so far — ' + have + '. Please add the missing files.', 'warn'); return; }
+      setStatus('Preparing (' + have + ') …'); await new Promise(r => setTimeout(r, 0));
+      const byName = (a, b) => a.name.localeCompare(b.name, 'en', { numeric: true });
+      const strippedText = FILES.stripped.sort(byName).map(p => p.text).join('\n');
+      const namesAll = FILES.names.length ? parseNames(FILES.names.sort(byName).map(p => p.text).join('\n')) : new Map();
+      const list = parseList(FILES.list.text);
+      const sel = selectSequences(list, strippedText);
+      const names = new Map(); for (const s of sel.seqs) { const n = namesAll.get(s.id); if (n) names.set(s.id, n); }
+      const info = { date: new Date().toISOString().slice(0, 10), listSrc: FILES.list.name, listFetched: !!FILES.list.fetched,
+                     listSize: list.size, maxA: sel.maxA, missing: sel.missing };
+      activate(sel.seqs, names, info);
+      try { await dbPut({ seqs: sel.seqs.map(s => [s.id, s.terms.join(',')]), names: [...names], info }); }
+      catch (e) { setStatus('Ready, but the data could not be stored in the browser: ' + e.message, 'warn'); }
+    } catch (e) { setStatus('Error: ' + e.message, 'warn'); console.error(e); }
+  }
+
+  async function restore() {
+    try {
+      const v = await dbGet();
+      if (!v) return;
+      activate(v.seqs.map(([id, t]) => ({ id, terms: t.split(',') })), new Map(v.names), v.info);
+    } catch (e) { console.error(e); }
+  }
+  // ---------- search ----------
+  function runSearch() {
+    if (!SEQS) return;
+    const pq = parseQuery($('query').value);
+    if (pq.error) { setStatus(pq.error, 'warn'); return; }
+    const terms = pq.terms;
+    if (terms.length < 2) { setStatus('Please enter at least 2 terms (3 or more recommended).', 'warn'); return; }
+    const absMode = $('optAbs').checked, rev = $('optRev').checked, hideNormal = $('optHideNormal').checked;
+    const maxShow = Math.max(10, parseInt($('optMax').value, 10) || 500);
+    const modes = ['F', 'R', 'D', 'P'].filter(m => $('m' + m).checked);
+    const t0 = performance.now();
+    let hits = [];
+    for (const m of modes) {
+      hits = hits.concat(searchMode(MODES[m], terms, absMode, false));
+      if (rev) hits = hits.concat(searchMode(MODES[m], terms, absMode, true));
+    }
+    const seen = new Set(), cache = new Map(), out = [];
+    for (const h of hits) {
+      const key = h.seq + ':' + h.idx.slice(h.at, h.at + h.len).join('.');
+      if (seen.has(key)) continue; seen.add(key);
+      let n = cache.get(h.seq);
+      if (n === undefined) { n = inOriginal(SEQS[h.seq], terms, absMode); cache.set(h.seq, n); }
+      h.normal = n;
+      if (hideNormal && n) continue;
+      out.push(h);
+    }
+    out.sort((a, b) => (a.normal - b.normal) || (SEQS[a.seq].id < SEQS[b.seq].id ? -1 : 1));
+    const ms = Math.round(performance.now() - t0);
+    const seqSet = new Set(out.map(h => h.seq)), nNew = new Set(out.filter(h => !h.normal).map(h => h.seq)).size;
+    setStatus((out.length ? '' : 'No hits for ' + terms.join(',') + ' — ') + out.length + ' hit(s) in ' + seqSet.size + ' of the ' + SEQS.length.toLocaleString('en') + ' tabl sequences searched; in ' + nNew +
+      ' of them the terms are not consecutive in the DATA. ' + ms + ' ms.', out.length ? 'ok' : 'none');
+    render(out.slice(0, maxShow), terms, out.length > maxShow ? out.length - maxShow : 0);
+  }
+
+  function render(hits, terms, more) {
+    const q = terms.join(',');
+    let h = '<p class="small">This search covers only tabl sequences. For the same terms as consecutive terms in <i>all</i> OEIS sequences: ' +
+      '<a target="_blank" rel="noopener" href="https://oeis.org/search?q=' + encodeURIComponent(q) + '">OEIS search for ' + esc(q) + '</a></p>';
+    if (!hits.length) { $('results').innerHTML = h; return; }
+    h += '<table><thead><tr><th>Sequence</th><th>Line</th><th>DATA positions</th><th>Line terms (hit marked)</th><th>Name</th></tr></thead><tbody>';
+    for (const x of hits) {
+      const sq = SEQS[x.seq], { r, p } = rowsOf(sq.terms.length);
+      const pos = x.idx.slice(x.at, x.at + x.len).map(i => i + 1);
+      const posTxt = pos.length > 8 ? pos.slice(0, 4).join(',') + ',…,' + pos.slice(-2).join(',') : pos.join(',');
+      const seg = x.idx.map((i, k) => { const v = esc(sq.terms[i]); return (k >= x.at && k < x.at + x.len) ? '<mark>' + v + '</mark>' : v; }).join(', ');
+      h += '<tr><td><a target="_blank" rel="noopener" href="https://oeis.org/' + sq.id + '">' + sq.id + '</a><br><span class="small">' + r + ' rows' + (p ? ' + ' + p : '') + '</span>' +
+        '</td>' +
+        '<td>' + esc(describeLine(x.mode, x.param)) + (x.reversed ? ' <span class="tag">reversed</span>' : '') +
+        (x.normal ? ' <span class="tag">also consecutive</span>' : ' <span class="tag new">not consecutive</span>') + '</td>' +
+        '<td class="small">' + posTxt + '</td><td class="seg">' + seg + '</td>' +
+        '<td class="small">' + esc(NAMES.get(sq.id) || '') + '</td></tr>';
+    }
+    h += '</tbody></table>';
+    if (more) h += '<p class="small">' + more + ' further hit(s) not shown.</p>';
+    $('results').innerHTML = h;
+  }
+
+  function download(name, text) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  // ---------- wiring ----------
+  $('go').onclick = runSearch;
+  $('query').addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(); });
+  document.querySelectorAll('.examples a').forEach(a => a.onclick = e => { e.preventDefault(); $('query').value = a.dataset.q; runSearch(); });
+  const drop = $('drop');
+  drop.onclick = () => $('file').click();
+  $('file').onchange = e => handleFiles([...e.target.files]);
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); handleFiles([...e.dataTransfer.files]); };
+  $('dlSubset').onclick = () => download('stripped_tabl', '# OEIS stripped, tabl sequences\n' +
+    SEQS.map(s => s.id + ' ,' + s.terms.join(',') + ',').join('\n') + '\n');
+  $('dlReordered').onclick = () => download('stripped_tabl_lines', reorderedText(SEQS, ['F', 'R', 'D', 'P']));
+  $('clearDb').onclick = async () => { await dbClear(); location.reload(); };
+  restore();
+})();
+</script>
+</body>
+</html>
